@@ -2,6 +2,8 @@
 
 Order tea and snacks by talking in the browser. Start speaking while the bot is talking and it stops, drops the reply in progress and answers what you just said.
 
+**Demo video:** https://youtu.be/SV3m8IRVJfw
+
 ## Why this project
 
 Voice demos often work only when you wait politely for your turn. Real people interrupt, change their mind and pause to think. This project is built around those moments.
