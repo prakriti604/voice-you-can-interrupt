@@ -1,0 +1,533 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chai Point Voice Order</title>
+<style>
+  :root { --ink:#2d1b12; --muted:#8a7265; --cream:#fbf4ea; --card:#fff; --chai:#b5622b; --line:#efe2d2; --state:#b5622b; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Segoe UI",system-ui,sans-serif; background:var(--cream); color:var(--ink); }
+  body[data-state=speaking] { --state:#2e8b57; }
+  body[data-state=thinking] { --state:#d99a1b; }
+  body[data-state=listening] { --state:#d6453d; }
+  header { background:linear-gradient(120deg,#3b2115,#8a4520); color:#fff; padding:22px 20px; }
+  header div, main { max-width:980px; margin:0 auto; }
+  h1 { margin:0; font-size:28px; } header p { margin:4px 0 0; opacity:.85; }
+  main { display:grid; grid-template-columns:1.4fr 1fr; gap:18px; padding:20px; align-items:start; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:20px; margin-bottom:18px; box-shadow:0 6px 20px #3b21150f; }
+  h2 { margin:0 0 12px; font-size:13px; text-transform:uppercase; letter-spacing:1px; color:var(--muted); }
+  .stage { text-align:center; }
+  .orb { width:96px; height:96px; margin:8px auto 14px; border-radius:50%; background:var(--state); display:grid; place-items:center; font-size:42px; transition:background .2s; }
+  body[data-state=speaking] .orb, body[data-state=listening] .orb, body[data-state=thinking] .orb { animation:pulse 1.2s infinite; }
+  @keyframes pulse { 50% { box-shadow:0 0 0 16px color-mix(in srgb,var(--state) 18%,transparent); } }
+  #status { font-size:20px; font-weight:600; margin:0 0 14px; color:var(--state); }
+  button { background:var(--chai); color:#fff; border:0; border-radius:99px; padding:13px 34px; font-size:17px; font-weight:600; cursor:pointer; }
+  button:hover { filter:brightness(1.1); }
+  #stop { background:#d6453d; margin-left:8px; }
+  button:disabled { opacity:.4; cursor:default; }
+  meter { width:60%; height:10px; display:block; margin:16px auto 0; }
+  #chat { height:380px; overflow-y:auto; display:flex; flex-direction:column; gap:8px; padding:14px; border-radius:12px; background:#fbf4ea; }
+  #chat:empty::after { content:"Press Start order to begin."; color:var(--muted); margin:auto; }
+  .bubble { flex:none; max-width:80%; padding:8px 12px; border-radius:12px; line-height:1.4; box-shadow:0 1px 2px #0002; }
+  .bubble small { display:block; text-align:right; color:var(--muted); font-size:10px; margin-top:2px; }
+  .bot { align-self:flex-start; background:#fff; border:1px solid var(--line); border-top-left-radius:2px; }
+  .you { align-self:flex-end; background:var(--chai); color:#fff; border-top-right-radius:2px; }
+  .you small { color:#ffe4cc; }
+  .cut small::before { content:"interrupted · "; color:#d6453d; }
+  table { width:100%; border-collapse:collapse; }
+  td, th { text-align:left; padding:10px 4px; border-bottom:1px dashed var(--line); text-transform:capitalize; }
+  td:not(:first-child), th:not(:first-child) { text-align:right; }
+  tr:last-child th { font-size:20px; color:var(--chai); border:0; }
+  #cart:empty::after { content:"Your cart is empty. Say what you would like."; color:var(--muted); }
+  #cart:empty { display:block; }
+  details summary { cursor:pointer; color:var(--muted); font-weight:600; }
+  input { width:100%; accent-color:var(--chai); }
+  #log { font-size:13px; padding-left:18px; max-height:180px; overflow:auto; }
+  @media (max-width:760px) { main { grid-template-columns:1fr; } }
+  /* full width, ek screen */
+  header div, main { max-width:none; }
+  header { padding:14px 28px; }
+  main { grid-template-columns:minmax(260px,1fr) minmax(380px,2.2fr) minmax(340px,1.5fr); padding:18px 28px; }
+  main .card { margin:0 0 16px; }
+  .chatcard { height:calc(100vh - 120px); min-height:460px; display:flex; flex-direction:column; }
+  .chatcard #chat { flex:1; height:auto; min-height:0; }
+  .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; text-align:center; }
+  .stats div { background:var(--cream); border-radius:12px; padding:12px 4px; font-size:12px; color:var(--muted); }
+  .stats b { display:block; font-size:22px; color:var(--chai); }
+  .chips button { display:block; width:100%; text-align:left; margin:0 0 8px; background:var(--cream); color:var(--ink); border:1px solid var(--line); font-size:14px; font-weight:400; padding:9px 14px; }
+  @media (max-width:980px) { main { grid-template-columns:1fr; } .chatcard { height:520px; } }
+  .stage button { white-space:nowrap; padding:12px 20px; margin:4px; }
+  .stage #stop { margin-left:4px; }
+</style>
+</head>
+<body data-state="idle">
+<header><div>
+  <h1>☕ Chai Point</h1>
+  <p>Order by voice. Interrupt any time. Use headphones.</p>
+</div></header>
+<main>
+  <section>
+    <div class="card stage">
+      <div class="orb">🎙️</div>
+      <p id="status">Ready</p>
+      <button id="start">Start order</button>
+      <button id="stop" disabled>Stop</button>
+      <meter id="level" min="0" max="0.2" value="0"></meter>
+    </div>
+    <div class="card"><h2>Live stats</h2>
+      <div class="stats">
+        <div><b id="nItems">0</b>items</div>
+        <div><b id="nCuts">0</b>interrupts</div>
+        <div><b id="lastStop">-</b>stop ms</div>
+      </div>
+    </div>
+    <div class="card chips"><h2>Try saying</h2>
+      <button>What is on the menu?</button>
+      <button>One masala chai and two samosas</button>
+      <button>Make it ginger chai</button>
+      <button>Remove one samosa</button>
+      <button>What is in my order?</button>
+    </div>
+  </section>
+  <section>
+    <div class="card chatcard">
+      <h2>Conversation</h2>
+      <div id="chat"></div>
+    </div>
+  </section>
+  <aside>
+    <div class="card"><h2>Your order</h2><table id="cart"></table></div>
+    <div class="card"><details>
+      <summary>Developer panel: timings</summary>
+      <p>Mic threshold: <span id="tv">0.04</span></p>
+      <input id="threshold" type="range" min="0.01" max="0.15" step="0.005" value="0.04">
+      <ul id="log"></ul>
+    </details></div>
+  </aside>
+</main>
+
+<script>
+const GREETING = "Welcome to Chai Point. What would you like to order?";
+const LONG_MS = 400;   // bina words ke itni lambi awaaz = interrupt
+const GAP_MS = 200;    // shabdon ke beech ka chhota gap ignore karo
+const BACKCHANNEL = new Set(["m","mm","mmm","hm","hmm","mhm","uh","huh","ok","okay",
+  "yeah","ha","han","haan","acha","achha","right","great","good","nice","fine","sure","thanks"]);
+const TRAILING = /\b(um+|uh+|er+|and|or|but|the|a|an|like|with|of|to|aur)$/;
+const DONE = /\b(that's all|that is all|that's it|bas)$/;
+
+const words = text => text.toLowerCase().replace(/[^\p{L}\s]/gu, " ").split(/\s+/).filter(Boolean);
+const isBackchannel = text => words(text).every(w => BACKCHANNEL.has(w));
+
+// Aadmi ke chup hone ke baad kitna wait karein
+function waitFor(text) {
+  const t = text.toLowerCase().replace(/[^\p{L}\s']/gu, "").trim();
+  if (DONE.test(t)) return 200;
+  if (TRAILING.test(t)) return 2500;
+  return 500;
+}
+
+const $ = id => document.getElementById(id);
+const history = [];
+let cart = {};
+let cuts = 0;
+
+function countCut() { $("nCuts").textContent = ++cuts; }
+let liveYou = null;       // bolte waqt wala bubble
+
+function addBubble(who, text = "") {
+  const box = document.createElement("div");
+  const body = document.createElement("span");
+  const time = document.createElement("small");
+  box.className = "bubble " + who;
+  body.textContent = text;
+  time.textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  box.append(body, time);
+  $("chat").append(box);
+  scrollChat();
+  return body;
+}
+
+function scrollChat() {
+  $("chat").scrollTop = $("chat").scrollHeight;
+}
+let micStream, audioCtx, micTimer;
+let analyser, buffer, voiceStart = null, lastLoud = 0;
+let held = "", sendTimer = null, overlap = false;
+let interim = "", nudgeTimer = null, nudged = false;
+let heardAt = 0;
+const NUDGE_MS = 6000;   // itni der khamoshi par bot khud poochega
+let turn = null;          // bot ka chalu jawab
+
+$("threshold").oninput = e => $("tv").textContent = e.target.value;
+
+async function setupMic() {
+  if (analyser) return;
+  micStream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true }
+  });
+  audioCtx = new AudioContext();
+  await audioCtx.resume();
+  analyser = audioCtx.createAnalyser();
+  analyser.fftSize = 1024;
+  buffer = new Float32Array(analyser.fftSize);
+  audioCtx.createMediaStreamSource(micStream).connect(analyser);
+  micTimer = setInterval(checkMic, 10);
+}
+
+function checkMic() {
+  analyser.getFloatTimeDomainData(buffer);
+  const rms = Math.sqrt(buffer.reduce((s, x) => s + x * x, 0) / buffer.length);
+  $("level").value = rms;
+
+  const now = performance.now();
+  if (rms >= Number($("threshold").value)) {
+    if (voiceStart === null) voiceStart = now;
+    lastLoud = now;
+    if (!turn && !unheardSince) unheardSince = now;
+    if (turn && now - voiceStart >= LONG_MS) { countCut(); interrupt(now - voiceStart); }
+  } else if (now - lastLoud > GAP_MS) {
+    voiceStart = null;
+  }
+}
+
+// History mein lagataar same role ho to jod do
+function remember(role, text) {
+  const last = history[history.length - 1];
+  if (last && last.role === role) last.text += " " + text;
+  else history.push({ role, text });
+}
+
+function newTurn() {
+  return { abort: new AbortController(), said: [], now: "", pending: [],
+           streamDone: false, cancelled: false };
+}
+
+function say(t, text) {
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = "en-IN";
+  const local = speechSynthesis.getVoices?.().filter(v => v.localService && v.lang.startsWith("en")) || [];
+  const voice = local.find(v => v.lang === "en-IN") || local[0];
+  if (voice) u.voice = voice;
+  t.pending.push(u);      // reference rakho, warna Chrome event kho deta hai
+  u.onstart = () => {
+    if (t.cancelled) return;
+    t.now = text;
+    if (t.quietAt) {
+      const li = document.createElement("li");
+      const sec = ms => (ms / 1000).toFixed(1) + "s";
+      li.textContent = "Total " + sec(performance.now() - t.quietAt) +
+        " = listening " + sec(t.sentAt - t.quietAt) +
+        " + Gemini " + sec(t.firstAt - t.sentAt) +
+        " + voice " + sec(performance.now() - t.firstAt);
+      $("log").prepend(li);
+      t.quietAt = 0;
+    }
+    $("status").textContent = "Speaking...";
+  };
+  u.onend = u.onerror = () => {
+    if (t.cancelled) return;
+    t.said.push(text);
+    t.now = "";
+    t.pending.splice(t.pending.indexOf(u), 1);
+    finishIfDone(t);
+  };
+  speechSynthesis.speak(u);
+}
+
+function finishIfDone(t) {
+  if (!t.streamDone || t.pending.length) return;
+  if (t.said.length) remember("model", t.said.join(" "));
+  turn = null;
+  $("status").textContent = "Your turn";
+  armNudge();
+}
+
+function interrupt(ms) {
+  const t = turn;
+  if (!t) return;
+  t.cancelled = true;
+  t.bubble?.parentElement.classList.add("cut");
+  t.abort.abort();              // server request cancel
+  speechSynthesis.cancel();     // awaaz aur queue dono band
+  const heard = [...t.said, t.now].join(" ").trim();
+  if (heard) remember("model", heard + " [interrupted]");
+  turn = null;
+  $("status").textContent = "Listening...";
+  armNudge();
+  if (ms !== undefined) {
+    $("lastStop").textContent = Math.round(ms);
+    const li = document.createElement("li");
+    li.textContent = "Voice onset to stop command: " + Math.round(ms) + " ms";
+    $("log").prepend(li);
+  }
+}
+
+async function ask(text) {
+  interrupt();
+  clearTimeout(nudgeTimer);
+  nudged = false;
+  if (liveYou) liveYou.textContent = text;
+  else addBubble("you", text);
+  liveYou = null;
+  scrollChat();
+  remember("user", text);
+  const t = turn = newTurn();
+  t.quietAt = lastLoud;
+  t.sentAt = performance.now();
+  $("status").textContent = "Thinking...";
+  let pendingText = "", raw = "", gotCart = false;
+  const timeout = setTimeout(() => {
+    if (turn !== t || t.streamDone) return;
+    interrupt();
+    addBubble("bot", "No reply from the server. Please say that again.");
+    $("status").textContent = "Your turn";
+  }, 15000);
+  try {
+    const res = await fetch("/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ history: history.slice(-20), cart }),
+      signal: t.abort.signal
+    });
+    if (!res.ok) throw new Error("Server " + res.status);
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    while (true) {
+      let { value, done } = await reader.read();
+      if (t.cancelled) return;
+      if (done) break;
+      if (!gotCart) {          // pehli line cart hai, bolni nahi
+        raw += value;
+        const nl = raw.indexOf("\n");
+        if (nl === -1) continue;
+        const first = raw.slice(0, nl);
+        value = raw.slice(nl + 1);
+        if (first.startsWith("CART ")) showCart(JSON.parse(first.slice(5)));
+        else value = raw;
+        gotCart = true;
+      }
+      if (value) t.firstAt = t.firstAt || performance.now();
+      if (value) {
+        t.bubble = t.bubble || addBubble("bot");
+        t.bubble.textContent += value;
+        scrollChat();
+      }
+      pendingText += value;
+      let m;                    // poora sentence milte hi bolna shuru
+      while ((m = pendingText.match(/^[\s\S]*?[.!?]\s+/))) {
+        say(t, m[0].trim());
+        pendingText = pendingText.slice(m[0].length);
+      }
+    }
+    if (!gotCart && raw) {
+      pendingText = raw;
+      t.bubble = addBubble("bot", raw);
+    }
+    if (pendingText.trim()) say(t, pendingText.trim());
+    clearTimeout(timeout);
+    t.streamDone = true;
+    finishIfDone(t);
+  } catch (err) {
+    if (t.cancelled) return;
+    turn = null;
+    $("status").textContent = "Error: " + err.message;
+  }
+}
+
+function onSpeech(text, isFinal) {
+  if (!text) return;
+  if (turn) overlap = true;           // bot ke upar bola gaya
+
+  // "mhm", "okay" jaisa sirf haami: bot bolta rahe
+  if (overlap && isBackchannel(text)) {
+    if (isFinal) overlap = false;
+    return;
+  }
+  if (turn) { countCut(); interrupt(voiceStart === null ? undefined : performance.now() - voiceStart); }
+
+  clearTimeout(sendTimer);
+  clearTimeout(nudgeTimer);
+  interim = isFinal ? "" : text;
+  heardAt = performance.now();
+  liveYou = liveYou || addBubble("you");
+  liveYou.textContent = (held + " " + text).trim();
+  scrollChat();
+  if (!isFinal) {
+    // Chrome ke "final" ka wait nahi: naye words aana ruke to bhej do
+    sendTimer = setTimeout(sendHeld, waitFor((held + " " + text).trim()) + 300);
+    return;
+  }
+  overlap = false;
+  held = (held + " " + text).trim();
+  sendTimer = setTimeout(sendHeld, waitFor(held));
+}
+
+function sendHeld() {
+  // awaaz abhi bhi aa rahi hai to thoda aur ruko (max 3 second)
+  if (voiceStart !== null && performance.now() - heardAt < 3000) {
+    sendTimer = setTimeout(sendHeld, 200);
+    return;
+  }
+  // Chrome kabhi final result deta hi nahi, to adhura text bhi bhej do
+  if (interim && rec) restartRec();   // warna wahi text dobara aayega
+  const text = (held + " " + interim).trim();
+  held = interim = "";
+  overlap = false;
+  if (text) ask(text);
+}
+
+function armNudge() {
+  clearTimeout(nudgeTimer);
+  nudgeTimer = setTimeout(nudge, NUDGE_MS);
+}
+
+function nudge() {
+  if (turn || held || interim || nudged) return;
+  if (voiceStart !== null) return armNudge();   // koi awaaz aa rahi hai
+  nudged = true;
+  const line = "Take your time. Would you like anything else?";
+  const t = turn = newTurn();
+  t.streamDone = true;
+  t.bubble = addBubble("bot", line);
+  say(t, line);
+}
+
+function showCart(data) {
+  cart = data.items;
+  $("nItems").textContent = Object.values(cart).reduce((a, b) => a + b, 0);
+  const rows = Object.entries(cart).map(([name, qty]) => `<tr><td>${name}</td><td>₹${data.prices[name]}</td><td>${qty}</td><td>₹${data.prices[name] * qty}</td></tr>`);
+  $("cart").innerHTML = rows.length
+    ? "<tr><th>Item</th><th>Price</th><th>Qty</th><th>Amount</th></tr>" + rows.join("") +
+      `<tr><th colspan="3">Total</th><th>₹${data.total}</th></tr>`
+    : "";
+}
+
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, stopped = false;
+let recActive = false, recStartedAt = 0, unheardSince = 0, silentChecks = 0;
+const DEAF_MS = 4000;    // awaaz aaye par itni der text na bane to restart
+
+function dropRec() {
+  if (!rec) return;
+  rec.onstart = rec.onresult = rec.onerror = rec.onend = null;
+  rec.abort();
+  rec = null;
+  recActive = false;
+}
+
+// har baar naya recognizer: purana Chrome mein atak sakta hai
+function restartRec() {
+  dropRec();
+  if (stopped) return;
+  const r = rec = new Recognition();
+  r.lang = "en-IN";
+  r.continuous = true;
+  r.interimResults = true;
+  r.onstart = () => { recActive = true; };
+  r.onresult = e => {
+    unheardSince = 0;
+    const last = e.results[e.results.length - 1];
+    onSpeech(last[0].transcript.trim(), last.isFinal);
+  };
+  r.onerror = e => {
+    if (e.error === "no-speech" || e.error === "aborted") return;
+    if (["not-allowed", "service-not-allowed", "audio-capture"].includes(e.error)) stopped = true;
+    $("status").textContent = "Speech error: " + e.error;
+  };
+  r.onend = () => {
+    recActive = false;
+    setTimeout(() => { if (rec === r) restartRec(); }, 300);
+  };
+  recStartedAt = performance.now();
+  try { r.start(); } catch (err) { console.warn("recognition start:", err.message); }
+}
+
+function listen() {
+  if (!Recognition) { $("status").textContent = "Please use Chrome"; return; }
+  if (rec && !stopped) return;
+  stopped = false;
+  unheardSince = 0;
+  restartRec();
+}
+
+// har 2 second: kuch atak gaya ho to theek karo
+setInterval(() => {
+  const now = performance.now();
+  const dead = rec && !recActive && now - recStartedAt > 3000;
+  const deaf = rec && !turn && unheardSince && now - unheardSince > DEAF_MS;
+  if (dead || deaf) {
+    unheardSince = 0;
+    restartRec();
+    if (deaf) $("status").textContent = "Your turn";
+  }
+  const stuck = turn && turn.streamDone && !speechSynthesis.speaking && !speechSynthesis.pending;
+  silentChecks = stuck ? silentChecks + 1 : 0;
+  if (silentChecks >= 2) {        // Chrome ne "bolna khatam" event nahi diya
+    turn.pending.length = 0;
+    finishIfDone(turn);
+  }
+}, 2000);
+
+function stopAll() {
+  stopped = true;
+  dropRec();
+  interrupt();                      // bot ki awaaz aur request band
+  clearTimeout(sendTimer);
+  clearTimeout(nudgeTimer);
+  held = interim = "";
+  liveYou = null;
+  overlap = false;
+  clearInterval(micTimer);          // mic bhi chhod do
+  micStream?.getTracks().forEach(track => track.stop());
+  audioCtx?.close();
+  analyser = null;
+  voiceStart = null;
+  $("level").value = 0;
+  $("status").textContent = "Stopped";
+  $("stop").disabled = true;
+}
+
+$("stop").onclick = stopAll;
+
+$("start").onclick = async () => {
+  try {
+    await setupMic();
+    listen();
+    $("stop").disabled = false;
+    interrupt();
+    history.length = 0;
+    showCart({ items: {}, total: 0 });
+    cuts = 0;
+    $("nCuts").textContent = 0;
+    $("lastStop").textContent = "-";
+    clearTimeout(sendTimer);
+    held = interim = "";
+    overlap = nudged = false;
+    clearTimeout(nudgeTimer);
+    const t = turn = newTurn();
+    t.streamDone = true;
+    $("chat").innerHTML = "";
+    liveYou = null;
+    t.bubble = addBubble("bot", GREETING);
+    say(t, GREETING);
+  } catch (err) {
+    $("status").textContent = "Mic error: " + err.message;
+  }
+};
+</script>
+<script type="text/javascript">
+// status ke hisaab se orb ka rang badlo
+const statusEl = document.getElementById("status");
+new MutationObserver(() => {
+  const t = statusEl.textContent;
+  document.body.dataset.state = t.startsWith("Speaking") ? "speaking"
+    : t.startsWith("Thinking") ? "thinking" : /^(Listening|Your turn)/.test(t) ? "listening" : "idle";
+}).observe(statusEl, { childList: true });
+// "Try saying" par click = wahi baat bolna
+document.querySelectorAll(".chips button").forEach(b => b.onclick = () => {
+  if (document.getElementById("stop").disabled) { statusEl.textContent = "Press Start order first"; return; }
+  ask(b.textContent);
+});
+</script>
+</body>
+</html>
